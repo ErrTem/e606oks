@@ -1,0 +1,130 @@
+package org.example;
+
+import net.dv8tion.jda.api.EmbedBuilder;
+import net.dv8tion.jda.api.entities.Guild;
+import net.dv8tion.jda.api.entities.Message;
+import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
+import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
+import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
+import net.dv8tion.jda.api.hooks.ListenerAdapter;
+import net.dv8tion.jda.api.interactions.commands.OptionMapping;
+
+import java.awt.*;
+import java.time.Instant;
+
+public class CommandListener extends ListenerAdapter {
+    private final MusicManager musicManager = new MusicManager();
+
+    @Override
+    public void onMessageReceived(MessageReceivedEvent event) {
+        if (event.getAuthor().isBot()) return;
+        // We don't want to respond to other bot accounts, including ourself
+        Message message = event.getMessage();
+        String content = message.getContentRaw();
+        // getContentRaw() is an atomic getter
+        // getContentDisplay() is a lazy getter which modifies the content for e.g. console view (strip discord formatting)
+        if (content.equals("!ping")) {
+            MessageChannel channel = event.getChannel();
+            channel.sendMessage("Pong!").queue(); // Important to call .queue() on the RestAction returned by sendMessage(...)
+        }
+    }
+
+    @Override
+    public void onSlashCommandInteraction(SlashCommandInteractionEvent event) {
+        switch (event.getName()) {
+            case "hello" -> {
+                OptionMapping nameOption = event.getOption("name");
+                String name = (nameOption != null) ? nameOption.getAsString() : event.getUser().getName();
+
+                event.reply("Hello, small dick " + name + "!")
+                        .setEphemeral(true)
+                        .queue();
+            }
+
+            case "serverinfo" -> {
+                Guild guild = event.getGuild();
+                if (guild == null) {
+                    event.reply("can use only on the server")
+                            .setEphemeral(true)
+                            .queue();
+                    return;
+                }
+
+                event.deferReply(true).queue();
+
+                try {
+                    Thread.sleep(5000);
+                } catch (InterruptedException e) {
+                    throw new RuntimeException(e);
+                }
+
+                EmbedBuilder embed = new EmbedBuilder()
+                        .setTitle("Server info")
+                        .setColor(new Color(88, 101, 242))
+                        .setThumbnail(guild.getIconUrl())
+                        .addField("Name", guild.getName(), true)
+                        .addField("Server Id", "`" + guild.getId() + "`", true)
+                        .addField("Members", String.valueOf(guild.getMemberCount()), true)
+                        .setFooter("Asked: " + event.getUser().getName(), event.getUser().getEffectiveAvatarUrl())
+                        .setTimestamp(Instant.now());
+
+
+                event.getHook().sendMessageEmbeds(embed.build()).queue();
+            }
+
+            case "play" -> {
+                var member = event.getMember();
+                if (member == null) {
+                    event.reply("join voice channel first").setEphemeral(true).queue();
+                    return;
+                }
+
+                var voice = member.getVoiceState();
+                if (voice == null || voice.getChannel() == null) {
+                    event.reply("join voice channel first").setEphemeral(true).queue();
+                    return;
+                }
+
+                var guild = event.getGuild();
+                if (guild == null) {
+                    event.reply("can use only on the server").setEphemeral(true).queue();
+                    return;
+                }
+
+                var pathOption = event.getOption("sound");
+                if (pathOption == null) {
+                    event.reply("path is required").setEphemeral(true).queue();
+                    return;
+                }
+                String path = pathOption.getAsString();
+
+                var voiceChannel = voice.getChannel();
+                guild.getAudioManager().openAudioConnection(voiceChannel);
+
+                this.musicManager.loadAndPlay(guild, path);
+                event.reply("Starting " + path).queue();
+            }
+
+//            case "play" -> {
+//                var member = event.getMember();
+//                var voice = member.getVoiceState();
+//                if (member == null || voice == null || voice.getChannel() ==null) {
+//                    event.reply("join voice channel first").setEphemeral(true).queue();
+//                    return;
+//                }
+//                String path = event.getOption("path").getAsString();
+//                if (      voice.getChannel() != null && event.getGuild() != null) {
+//                    event.getGuild().getAudioManager().openAudioConnection();
+//                }
+//
+//
+//                var musicManager = new MusicManager();
+//                musicManager.loadAndPlay(event.getGuild(), path);
+//                event.reply("Starting " + path).queue();
+//
+//            }
+        }
+
+    }
+
+}
