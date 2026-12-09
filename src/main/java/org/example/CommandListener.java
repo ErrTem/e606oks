@@ -13,7 +13,7 @@ import java.awt.*;
 import java.time.Instant;
 
 public class CommandListener extends ListenerAdapter {
-    private final MusicManager musicManager = new MusicManager();
+    private final GuildMusicRegistry musicRegistry = new GuildMusicRegistry();
 
     @Override
     public void onMessageReceived(MessageReceivedEvent event) {
@@ -52,12 +52,6 @@ public class CommandListener extends ListenerAdapter {
 
                 event.deferReply(true).queue();
 
-                try {
-                    Thread.sleep(5000);
-                } catch (InterruptedException e) {
-                    throw new RuntimeException(e);
-                }
-
                 EmbedBuilder embed = new EmbedBuilder()
                         .setTitle("Server info")
                         .setColor(new Color(88, 101, 242))
@@ -67,7 +61,6 @@ public class CommandListener extends ListenerAdapter {
                         .addField("Members", String.valueOf(guild.getMemberCount()), true)
                         .setFooter("Asked: " + event.getUser().getName(), event.getUser().getEffectiveAvatarUrl())
                         .setTimestamp(Instant.now());
-
 
                 event.getHook().sendMessageEmbeds(embed.build()).queue();
             }
@@ -101,30 +94,47 @@ public class CommandListener extends ListenerAdapter {
                 var voiceChannel = voice.getChannel();
                 guild.getAudioManager().openAudioConnection(voiceChannel);
 
-                this.musicManager.loadAndPlay(guild, path);
+
+
+                this.musicRegistry.getOrCreate(guild.getIdLong())
+                        .loadAndPlay(guild, path);
                 event.reply("Starting " + path).queue();
             }
 
-//            case "play" -> {
-//                var member = event.getMember();
-//                var voice = member.getVoiceState();
-//                if (member == null || voice == null || voice.getChannel() ==null) {
-//                    event.reply("join voice channel first").setEphemeral(true).queue();
-//                    return;
-//                }
-//                String path = event.getOption("path").getAsString();
-//                if (      voice.getChannel() != null && event.getGuild() != null) {
-//                    event.getGuild().getAudioManager().openAudioConnection();
-//                }
-//
-//
-//                var musicManager = new MusicManager();
-//                musicManager.loadAndPlay(event.getGuild(), path);
-//                event.reply("Starting " + path).queue();
-//
-//            }
-        }
+            case "stop" -> {
+                var guild = event.getGuild();
+                if (guild == null) {
+                    event.reply("can use only on the server").setEphemeral(true).queue();
+                    return;
+                }
 
+                var audio = guild.getAudioManager();
+                var botChannel = audio.getConnectedChannel();
+                if (!audio.isConnected() || botChannel == null) {
+                    event.reply("bot is not connected to the voice channel").setEphemeral(true).queue();
+                    return;
+                }
+
+                var member = event.getMember();
+                var voiceState = (member != null) ? member.getVoiceState() : null;
+                var userChannel = (voiceState != null) ? voiceState.getChannel() : null;
+
+                if (userChannel == null || !userChannel.equals(botChannel)) {
+                    event.reply("use the same channel as a bot").setEphemeral(true).queue();
+                    return;
+                }
+
+                this.musicRegistry.getOrCreate(guild.getIdLong())
+                        .stop();
+                audio.closeAudioConnection();
+
+                event.reply("playing stopped")
+                        .setEphemeral(true)
+                        .queue();
+            }
+
+
+        }
     }
 
 }

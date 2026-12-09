@@ -56,7 +56,8 @@ public class Main {
                         .addOption(OptionType.STRING, "name", "say ho to who?", false),
                 Commands.slash("serverinfo", "Show server info"),
                 Commands.slash("play", "music here hehe")
-                        .addOption(OptionType.STRING, "sound", "listen me", true)
+                        .addOption(OptionType.STRING, "sound", "listen me", true),
+                Commands.slash("stop", "stop playing and exit")
 
         );
 
