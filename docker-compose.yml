@@ -1,0 +1,14 @@
+services:
+  postgres:
+    image: postgres:19
+    container_name: postgres_dev
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: devuser
+      POSTGRES_PASSWORD: "1111"
+      POSTGRES_DB: devdb
+    volumes:
+      - postgres_data:/var/lib/postgresql
+volumes:
+  postgres_data:
