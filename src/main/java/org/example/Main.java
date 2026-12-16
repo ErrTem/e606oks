@@ -2,6 +2,7 @@ package org.example;
 
 import club.minnced.discord.jdave.interop.JDaveSessionFactory;
 import config.DiscordEnv;
+import database.PlayRepository;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
 import net.dv8tion.jda.api.audio.AudioModuleConfig;
@@ -11,17 +12,18 @@ import net.dv8tion.jda.api.interactions.commands.OptionType;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
 import net.dv8tion.jda.api.utils.cache.CacheFlag;
 
+import java.sql.SQLException;
 import java.util.List;
 
 public class Main {
-    static void main() throws InterruptedException {
+    static void main() throws InterruptedException, SQLException {
 
         var dToken = new DiscordEnv().requireDiscordToken();
         System.out.println("DISCORD_TOKEN is set");
         JDA jda = JDABuilder.createDefault(dToken)
                 .enableCache(CacheFlag.VOICE_STATE)
                 .setAudioModuleConfig(new AudioModuleConfig()
-                .withDaveSessionFactory(new JDaveSessionFactory()))
+                        .withDaveSessionFactory(new JDaveSessionFactory()))
                 .addEventListeners(new CommandListener())
                 .build()
                 .awaitReady();
@@ -29,17 +31,17 @@ public class Main {
         SelfUser bot = jda.getSelfUser();
 
         System.out.println("BOT IS STARTED: ");
-        System.out.println("BOT name: "  + bot.getName());
+        System.out.println("BOT name: " + bot.getName());
         System.out.println("BOT id: " + bot.getId());
         System.out.println("BOT servers amount: " + jda.getGuilds().size());
         System.out.println("BOT ping discord API: " + jda.getGatewayPing() + " ms");
 
-        Runtime.getRuntime().addShutdownHook(new Thread(()-> {
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             System.out.println("Stopping bot...");
             jda.shutdown();
 
             try {
-                if(!jda.awaitShutdown(java.time.Duration.ofSeconds(10))) {
+                if (!jda.awaitShutdown(java.time.Duration.ofSeconds(10))) {
                     System.out.println("Waiting time expired, forced stop...");
                     jda.shutdownNow();
                 }
@@ -61,11 +63,20 @@ public class Main {
 
         );
 
-        for (Guild guild: jda.getGuilds()) {
+        for (Guild guild : jda.getGuilds()) {
             guild.updateCommands().addCommands(commands).queue();
         }
 
+        var repo = new PlayRepository();
+        long eventId = repo.insertPlayEvent(1579551327829102594L, 3L, 88L);
+        repo.topSoundsLast30Days(1579551327829102594L)
+                .forEach(row -> System.out.println(row.name() + " -> " + row.playCount()));
+        System.out.println("inserted play_event id=" + eventId);
 
+        long soundId = 3L;
+        repo.incrementPlayCountAtomic(soundId);
+        repo.incrementPlayCountAtomic(soundId);
+        System.out.println("incremented play_count twice for soundId=" + soundId);
 
     }
 }

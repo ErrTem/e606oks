@@ -45,6 +45,12 @@
             <artifactId>jdave-native-win-x86-64</artifactId>
             <version>0.1.8</version>
         </dependency>
+
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <version>42.7.15</version>
+        </dependency>
     </dependencies>
 
 </project>
