@@ -11,12 +11,30 @@ import net.dv8tion.jda.api.entities.SelfUser;
 import net.dv8tion.jda.api.interactions.commands.OptionType;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
 import net.dv8tion.jda.api.utils.cache.CacheFlag;
+import org.flywaydb.core.Flyway;
 
 import java.sql.SQLException;
 import java.util.List;
 
 public class Main {
     static void main() throws InterruptedException, SQLException {
+
+        String url = System.getenv("DB_URL");
+        String user = System.getenv("DB_USER");
+        String password = System.getenv("DB_PASSWORD");
+        if (url == null || user == null || password == null) {
+            throw new IllegalStateException("DB env variables not set");
+        }
+
+        Flyway.configure()
+                .dataSource(url, user, password)
+                .locations("classpath:db/migration")
+                .baselineOnMigrate(true)
+                .load()
+                .migrate();
+
+        System.out.println("Flyway migrate done");
+
 
         var dToken = new DiscordEnv().requireDiscordToken();
         System.out.println("DISCORD_TOKEN is set");
@@ -77,6 +95,12 @@ public class Main {
         repo.incrementPlayCountAtomic(soundId);
         repo.incrementPlayCountAtomic(soundId);
         System.out.println("incremented play_count twice for soundId=" + soundId);
+        long guildId = 1579551327829102594L;
+        long userId = 88L;
 
+        repo.recordPlay(guildId, soundId, userId);
+        System.out.println("recordPlay ok");
     }
+
+
 }
