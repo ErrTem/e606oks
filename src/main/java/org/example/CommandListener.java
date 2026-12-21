@@ -1,5 +1,6 @@
 package org.example;
 
+import database.PlayRepository;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Message;
@@ -8,12 +9,24 @@ import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEve
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import net.dv8tion.jda.api.interactions.commands.OptionMapping;
+import org.springframework.stereotype.Component;
 
 import java.awt.*;
+import java.sql.SQLException;
 import java.time.Instant;
 
+@Component
 public class CommandListener extends ListenerAdapter {
     private final GuildMusicRegistry musicRegistry = new GuildMusicRegistry();
+    private final PlayRepository playRepository;
+
+    public CommandListener(PlayRepository playRepository) {
+        this.playRepository = playRepository;
+    }
+
+    public PlayRepository getPlayRepository() {
+        return playRepository;
+    }
 
     @Override
     public void onMessageReceived(MessageReceivedEvent event) {
@@ -51,6 +64,18 @@ public class CommandListener extends ListenerAdapter {
                 }
 
                 event.deferReply(true).queue();
+                long id = guild.getIdLong();
+                try {
+                    var sounds = playRepository.topSoundsLast30Days(id);
+                    for (var sound : sounds) {
+                        System.out.println(sound.name());
+                        System.out.println(sound.playCount());
+                    }
+                } catch (SQLException e) {
+                    System.out.println("top sounds failed: " + e.getMessage());
+                }
+
+
 
                 EmbedBuilder embed = new EmbedBuilder()
                         .setTitle("Server info")
@@ -93,7 +118,6 @@ public class CommandListener extends ListenerAdapter {
 
                 var voiceChannel = voice.getChannel();
                 guild.getAudioManager().openAudioConnection(voiceChannel);
-
 
 
                 this.musicRegistry.getOrCreate(guild.getIdLong())

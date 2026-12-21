@@ -1,5 +1,8 @@
 package config;
 
+import org.springframework.stereotype.Component;
+
+@Component
 public class DiscordEnv {
     public String requireDiscordToken() {
         String token = System.getenv("DISCORD_TOKEN");

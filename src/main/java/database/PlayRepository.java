@@ -1,9 +1,12 @@
 package database;
 
+import org.springframework.stereotype.Repository;
+
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
 
+@Repository
 public class PlayRepository {
     private final String url;
     private final String user;
