@@ -1,13 +1,12 @@
 package org.example;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class GuildMusicRegistry {
-    private final Map<Long, MusicManager> map = new HashMap<>();
+    private final Map<Long, MusicManager> map = new ConcurrentHashMap<>();
 
     public MusicManager getOrCreate(long guildId) {
-        map.putIfAbsent(guildId, new MusicManager());
-        return map.get(guildId);
+        return map.computeIfAbsent(guildId, id -> new MusicManager());
     }
 }

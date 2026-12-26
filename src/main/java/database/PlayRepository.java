@@ -1,31 +1,27 @@
 package database;
 
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
+import javax.sql.DataSource;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
 
 @Repository
 public class PlayRepository {
-    private final String url;
-    private final String user;
-    private final String password;
+    private final DataSource dataSource;
+    private final JdbcClient jdbc;
 
-    public PlayRepository() {
-        this.url = System.getenv("DB_URL");
-        this.user = System.getenv("DB_USER");
-        this.password = System.getenv("DB_PASSWORD");
-
-        if (this.url == null || this.password == null || this.user == null) {
-            throw new IllegalStateException("env variables doesnt set");
-        }
+    public PlayRepository(DataSource dataSource, JdbcClient jdbc) {
+        this.dataSource = dataSource;
+        this.jdbc = jdbc;
     }
 
     private Connection getConnection() throws SQLException {
-        return DriverManager.getConnection(url, user, password);
+        return dataSource.getConnection();
     }
-
 
     public record SoundPlayCount(String name, long playCount) {
     }
@@ -59,6 +55,7 @@ public class PlayRepository {
         }
     }
 
+
     public void incrementPlayCountAtomic(long soundId) throws SQLException {
         String sql = "UPDATE sounds SET play_count = play_count + 1 WHERE id = ?";
 
@@ -73,36 +70,18 @@ public class PlayRepository {
         }
     }
 
-    public void recordPlay(long guildId, long soundId, long userId) throws SQLException {
-        String events = "INSERT INTO play_events(guild_id, sound_id, user_id) values (?,?,?)";
-        String update = "UPDATE sounds SET play_count = play_count + 1 WHERE id = ?";
+    @Transactional
+    public void recordPlay(long guildId, long soundId, long userId) {
+        jdbc.sql("INSERT INTO play_events(guild_id, sound_id, user_id) values (?,?,?)")
+                .params(guildId, soundId, userId)
+                .update();
 
-        try (Connection conn = getConnection()) {
-            conn.setAutoCommit(false);
+        int updated = jdbc.sql("UPDATE sounds SET play_count = play_count + 1 WHERE id = ?")
+                .param(soundId)
+                .update();
 
-            try (PreparedStatement ev = conn.prepareStatement(events);
-                 PreparedStatement up = conn.prepareStatement(update)
-            ) {
-                ev.setLong(1, guildId);
-                ev.setLong(2, soundId);
-                ev.setLong(3, userId);
-                ev.executeUpdate();
-
-
-                up.setLong(1, soundId);
-                int updated = up.executeUpdate();
-                if (updated != 1) {
-                    throw new SQLException("sound not found id=" + soundId);
-                }
-
-                conn.commit();
-            } catch (Exception e) {
-                conn.rollback();
-                throw e;
-            } finally {
-                conn.setAutoCommit(true);
-            }
-
+        if (updated != 1) {
+            throw new IllegalStateException("sound not found id=" + soundId);
         }
     }
 
