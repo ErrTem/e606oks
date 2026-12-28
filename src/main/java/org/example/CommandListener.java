@@ -1,10 +1,15 @@
 package org.example;
 
 import database.PlayRepository;
+import jakarta.annotation.PreDestroy;
+import jakarta.validation.constraints.NotNull;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.entities.Guild;
+import net.dv8tion.jda.api.entities.GuildVoiceState;
 import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
+import net.dv8tion.jda.api.entities.channel.unions.AudioChannelUnion;
+import net.dv8tion.jda.api.events.guild.voice.GuildVoiceUpdateEvent;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
@@ -13,11 +18,15 @@ import org.springframework.stereotype.Component;
 
 import java.awt.*;
 import java.time.Instant;
+import java.util.Map;
+import java.util.concurrent.*;
 
 @Component
 public class CommandListener extends ListenerAdapter {
+    private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
     private final GuildMusicRegistry musicRegistry = new GuildMusicRegistry();
     private final PlayRepository playRepository;
+    private final Map<Long, ScheduledFuture<?>> leaveTasks = new ConcurrentHashMap<>();
 
     public CommandListener(PlayRepository playRepository) {
         this.playRepository = playRepository;
@@ -39,6 +48,58 @@ public class CommandListener extends ListenerAdapter {
             MessageChannel channel = event.getChannel();
             channel.sendMessage("Pong!").queue(); // Important to call .queue() on the RestAction returned by sendMessage(...)
         }
+    }
+
+    @Override
+    public void onGuildVoiceUpdate(@NotNull GuildVoiceUpdateEvent event) {
+        Guild guild = event.getGuild();
+        long guildId = guild.getIdLong();
+
+        GuildVoiceState botVoiceState = guild.getSelfMember().getVoiceState();
+        AudioChannelUnion botChannel = botVoiceState != null ? botVoiceState.getChannel() : null;
+
+        if (botChannel == null) {
+            cancelLeave(guildId);
+            return;
+        }
+
+        if (hasHumanListeners(botChannel)) {
+            cancelLeave(guildId);
+        } else {
+            scheduleLeave(guild, guildId);
+        }
+    }
+
+    private boolean hasHumanListeners(AudioChannelUnion channel) {
+        return channel.getMembers().stream()
+                .anyMatch(member -> !member.getUser().isBot());
+    }
+
+    private void scheduleLeave(Guild guild, long guildId) {
+        leaveTasks.computeIfAbsent(guildId, id -> scheduler.schedule(() -> {
+            leaveTasks.remove(id);
+
+            GuildVoiceState currentState = guild.getSelfMember().getVoiceState();
+            AudioChannelUnion currentChannel = currentState != null ? currentState.getChannel() : null;
+
+            if (currentChannel != null && !hasHumanListeners(currentChannel)) {
+                guild.getAudioManager().closeAudioConnection();
+            }
+        }, 1, TimeUnit.MINUTES));
+    }
+
+    private void cancelLeave(long guildId) {
+        ScheduledFuture<?> task = leaveTasks.remove(guildId);
+        if (task != null) {
+            task.cancel(false);
+        }
+    }
+
+    @PreDestroy
+    public void shutdownScheduler() {
+        leaveTasks.values().forEach(task -> task.cancel(false));
+        leaveTasks.clear();
+        scheduler.shutdownNow();
     }
 
     @Override
