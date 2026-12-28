@@ -12,7 +12,6 @@ import net.dv8tion.jda.api.interactions.commands.OptionMapping;
 import org.springframework.stereotype.Component;
 
 import java.awt.*;
-import java.sql.SQLException;
 import java.time.Instant;
 
 @Component
@@ -71,7 +70,7 @@ public class CommandListener extends ListenerAdapter {
                         System.out.println(sound.name());
                         System.out.println(sound.playCount());
                     }
-                } catch (SQLException e) {
+                } catch (RuntimeException e) {
                     System.out.println("top sounds failed: " + e.getMessage());
                 }
 
@@ -86,7 +85,6 @@ public class CommandListener extends ListenerAdapter {
                         .addField("Members", String.valueOf(guild.getMemberCount()), true)
                         .setFooter("Asked: " + event.getUser().getName(), event.getUser().getEffectiveAvatarUrl())
                         .setTimestamp(Instant.now());
-
                 event.getHook().sendMessageEmbeds(embed.build()).queue();
             }
 

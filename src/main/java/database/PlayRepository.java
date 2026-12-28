@@ -4,29 +4,21 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-import javax.sql.DataSource;
-import java.sql.*;
-import java.util.ArrayList;
 import java.util.List;
 
 @Repository
 public class PlayRepository {
-    private final DataSource dataSource;
     private final JdbcClient jdbc;
 
-    public PlayRepository(DataSource dataSource, JdbcClient jdbc) {
-        this.dataSource = dataSource;
+    public PlayRepository(JdbcClient jdbc) {
         this.jdbc = jdbc;
-    }
-
-    private Connection getConnection() throws SQLException {
-        return dataSource.getConnection();
     }
 
     public record SoundPlayCount(String name, long playCount) {
     }
 
-    public List<SoundPlayCount> topSoundsLast30Days(long guildId) throws SQLException {
+    @Transactional(readOnly = true)
+    public List<SoundPlayCount> topSoundsLast30Days(long guildId) {
         String sql = """
                 SELECT s.name, COUNT(*) AS play_count
                 FROM play_events ev
@@ -38,35 +30,23 @@ public class PlayRepository {
                 LIMIT 10
                 """;
 
-        try (Connection conn = getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setLong(1, guildId);
-
-            try (ResultSet rs = stmt.executeQuery()) {
-                List<SoundPlayCount> result = new ArrayList<>();
-                while (rs.next()) {
-                    result.add(new SoundPlayCount(
-                            rs.getString("name"),
-                            rs.getLong("play_count")
-                    ));
-                }
-                return result;
-            }
-        }
+        return jdbc.sql(sql)
+                .param(guildId)
+                .query((rs, rowNum) -> new SoundPlayCount(
+                        rs.getString("name"),
+                        rs.getLong("play_count")
+                ))
+                .list();
     }
 
+    @Transactional
+    public void incrementPlayCountAtomic(long soundId) {
+        int updated = jdbc.sql("UPDATE sounds SET play_count = play_count + 1 WHERE id = ?")
+                .param(soundId)
+                .update();
 
-    public void incrementPlayCountAtomic(long soundId) throws SQLException {
-        String sql = "UPDATE sounds SET play_count = play_count + 1 WHERE id = ?";
-
-        try (Connection conn = getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setLong(1, soundId);
-
-            int updated = stmt.executeUpdate();
-            if (updated != 1) {
-                throw new SQLException("sound not found id=" + soundId);
-            }
+        if (updated != 1) {
+            throw new IllegalStateException("sound not found id=" + soundId);
         }
     }
 
@@ -85,157 +65,114 @@ public class PlayRepository {
         }
     }
 
-    public long insertPlayEvent(long guildId, long soundId, long userId) throws SQLException {
-        String sql = "INSERT INTO play_events(guild_id, sound_id, user_id) values (?,?,?) returning id";
-        try (Connection conn = getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setLong(1, guildId);
-            stmt.setLong(2, soundId);
-            stmt.setLong(3, userId);
+    @Transactional
+    public long insertPlayEvent(long guildId, long soundId, long userId) {
+        String sql = """
+                INSERT INTO play_events(guild_id, sound_id, user_id)
+                VALUES (:guildId, :soundId, :userId)
+                RETURNING id
+                """;
 
-            try (ResultSet rs = stmt.executeQuery()) {
-                if (rs.next()) {
-                    return rs.getLong("id");
-                }
-                throw new SQLException("cannot get id of created play_event");
-            }
+        return jdbc.sql(sql)
+                .param("guildId", guildId)
+                .param("soundId", soundId)
+                .param("userId", userId)
+                .query(Long.class)
+                .single();
+    }
 
+    @Transactional
+    public void renameSoundOptimistic(long soundId, String newName) {
+        int version = jdbc.sql("SELECT version FROM sounds WHERE id = ?")
+                .param(soundId)
+                .query(Integer.class)
+                .optional()
+                .orElseThrow(() -> new IllegalArgumentException("sound not found id=" + soundId));
+
+        int updated = jdbc.sql("""
+                        UPDATE sounds
+                        SET name = ?, version = version + 1
+                        WHERE id = ? AND version = ?
+                        """)
+                .param(newName)
+                .param(soundId)
+                .param(version)
+                .update();
+
+        if (updated != 1) {
+            throw new IllegalStateException("concurrent update or sound missing id=" + soundId);
         }
     }
 
-    public void renameSoundOptimistic(long soundId, String newName) throws SQLException {
-        String selectSql = "SELECT version FROM sounds WHERE id = ?";
-        String updateSql = """
-                UPDATE sounds
-                SET name = ?, version = version + 1
-                WHERE id = ? AND version = ?
-                """;
+    @Transactional
+    public void renameSoundPessimistic(long soundId, String newName) {
+        jdbc.sql("SELECT version FROM sounds WHERE id = ? FOR UPDATE")
+                .param(soundId)
+                .query(Integer.class)
+                .optional()
+                .orElseThrow(() -> new IllegalArgumentException("sound not found id=" + soundId));
 
-        int version;
+        int updated = jdbc.sql("""
+                        UPDATE sounds
+                        SET name = ?, version = version + 1
+                        WHERE id = ?
+                        """)
+                .param(newName)
+                .param(soundId)
+                .update();
 
-        try (Connection conn = getConnection();
-             PreparedStatement stmt = conn.prepareStatement(selectSql)) {
-            stmt.setLong(1, soundId);
-            try (ResultSet rs = stmt.executeQuery()) {
-                if (!rs.next()) {
-                    throw new SQLException("sound not found id=" + soundId);
-                }
-                version = rs.getInt("version");
-            }
-        }
-
-        try (Connection conn = getConnection();
-             PreparedStatement stmt = conn.prepareStatement(updateSql)) {
-            stmt.setString(1, newName);
-            stmt.setLong(2, soundId);
-            stmt.setInt(3, version);
-
-            int updated = stmt.executeUpdate();
-            if (updated != 1) {
-                throw new SQLException(
-                        "concurrent update or sound missing id=" + soundId);
-            }
-        }
-    }
-
-    public void renameSoundPessimistic(long soundId, String newName) throws SQLException {
-        String selectSql = "SELECT version FROM sounds WHERE id = ? FOR UPDATE";
-        String updateSql = """
-                UPDATE sounds
-                SET name = ?, version = version + 1
-                WHERE id = ? 
-                """;
-
-
-        try (Connection conn = getConnection()) {
-            conn.setAutoCommit(false);
-
-            try (PreparedStatement selectStmt = conn.prepareStatement(selectSql);
-                 PreparedStatement updateStmt = conn.prepareStatement(updateSql)) {
-
-                selectStmt.setLong(1, soundId);
-                try (ResultSet rs = selectStmt.executeQuery()) {
-                    if (!rs.next()) {
-                        throw new SQLException("Sound not found id=" + soundId);
-                    }
-
-                }
-
-                updateStmt.setString(1, newName);
-                updateStmt.setLong(2, soundId);
-                updateStmt.executeUpdate();
-                conn.commit();
-
-            } catch (Exception e) {
-                conn.rollback();
-                throw e;
-            } finally {
-                conn.setAutoCommit(true);
-            }
+        if (updated != 1) {
+            throw new IllegalStateException("sound not found id=" + soundId);
         }
     }
 
     public record SoundDraft(String name, String filePath) {
     }
 
-    public void importSounds(long guildId, List<SoundDraft> drafts) throws SQLException {
-        String sql = "INSERT INTO sounds (guild_id, name, file_path) values (?,?,?)";
-
-        try (Connection conn = getConnection()) {
-            conn.setAutoCommit(false);
-
-            try (PreparedStatement stmt = conn.prepareStatement(sql)) {
-                for (SoundDraft item : drafts) {
-                    stmt.setLong(1, guildId);
-                    stmt.setString(2, item.name());
-                    stmt.setString(3, item.filePath());
-
-                    stmt.addBatch();
-                }
-                stmt.executeBatch();
-                conn.commit();
-            } catch (Exception e) {
-                conn.rollback();
-                throw e;
-            } finally {
-                conn.setAutoCommit(true);
-            }
-        }
-    }
-
-    public long createSound(long guildId, String name, String filePath) throws SQLException {
-        String sql = "INSERT INTO sounds (guild_id, name, file_path) values (?,?,?) returning id";
-
-        try (Connection conn = getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setLong(1, guildId);
-            stmt.setString(2, name);
-            stmt.setString(3, filePath);
-
-            try (ResultSet rs = stmt.executeQuery()) {
-                if (rs.next()) {
-                    return rs.getLong("id");
-                }
-                throw new SQLException("cannot get id of created sound");
-            }
-
-        }
-    }
-
-    public void onGuildLeft(long guildId) throws SQLException {
+    @Transactional
+    public void importSounds(long guildId, List<SoundDraft> drafts) {
         String sql = """
-            UPDATE guilds
-            SET active = false, left_at = now()
-            WHERE guild_id = ?
-            """;
-        try (Connection conn = getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setLong(1, guildId);
-            int updated = stmt.executeUpdate();
-            if (updated != 1) {
-                throw new SQLException("guild not found id=" + guildId);
-            }
+                INSERT INTO sounds (guild_id, name, file_path)
+                VALUES (?, ?, ?)
+                """;
+
+        for (SoundDraft item : drafts) {
+            jdbc.sql(sql)
+                    .param(guildId)
+                    .param(item.name())
+                    .param(item.filePath())
+                    .update();
+        }
+    }
+
+    @Transactional
+    public long createSound(long guildId, String name, String filePath) {
+        String sql = """
+                INSERT INTO sounds (guild_id, name, file_path)
+                VALUES (?, ?, ?)
+                RETURNING id
+                """;
+
+        return jdbc.sql(sql)
+                .param(guildId)
+                .param(name)
+                .param(filePath)
+                .query(Long.class)
+                .single();
+    }
+
+    @Transactional
+    public void onGuildLeft(long guildId) {
+        int updated = jdbc.sql("""
+                        UPDATE guilds
+                        SET active = false, left_at = now()
+                        WHERE guild_id = ?
+                        """)
+                .param(guildId)
+                .update();
+
+        if (updated != 1) {
+            throw new IllegalStateException("guild not found id=" + guildId);
         }
     }
 }
-

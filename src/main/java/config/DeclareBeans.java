@@ -6,25 +6,26 @@ import net.dv8tion.jda.api.JDABuilder;
 import net.dv8tion.jda.api.audio.AudioModuleConfig;
 import net.dv8tion.jda.api.utils.cache.CacheFlag;
 import org.example.CommandListener;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 
 @Configuration
 @Profile("!no-discord")
+@EnableConfigurationProperties(DiscordProperties.class)
 public class DeclareBeans {
-    private final DiscordEnv env;
+    private final DiscordProperties properties;
     private final CommandListener listener;
 
-    public DeclareBeans(DiscordEnv env, CommandListener listener) {
-        this.env = env;
+    public DeclareBeans(DiscordProperties properties, CommandListener listener) {
+        this.properties = properties;
         this.listener = listener;
     }
 
     @Bean(destroyMethod = "shutdown")
     public JDA jda() throws InterruptedException {
-        var dToken = env.requireDiscordToken();
-        return JDABuilder.createDefault(dToken)
+        return JDABuilder.createDefault(properties.token())
                 .enableCache(CacheFlag.VOICE_STATE)
                 .setAudioModuleConfig(new AudioModuleConfig()
                         .withDaveSessionFactory(new JDaveSessionFactory()))
