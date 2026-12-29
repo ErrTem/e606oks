@@ -10,11 +10,13 @@ import com.sedmelluq.discord.lavaplayer.track.AudioPlaylist;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
 import net.dv8tion.jda.api.entities.Guild;
 
-import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class MusicManager {
     private final AudioPlayerManager playerManager;
     private final AudioPlayer player;
+    private final AtomicLong items = new AtomicLong();
+    private final Object playbackLock = new Object();
 
     public MusicManager() {
         this.playerManager = new DefaultAudioPlayerManager();
@@ -28,18 +30,23 @@ public class MusicManager {
     public void loadAndPlay(Guild guild, String path) {
         //link to server audiomanager
         guild.getAudioManager().setSendingHandler(new AudioPlayerSendHandler(player));
+        long mine = items.incrementAndGet();
 
         playerManager.loadItem(path, new AudioLoadResultHandler() {
             @Override
             public void trackLoaded(AudioTrack track) {
-                player.playTrack(track);
-                System.out.println("playing: " + track.getInfo().title);
+                playIfCurrent(mine, track);
             }
 
             @Override
             public void playlistLoaded(AudioPlaylist playlist) {
-                player.playTrack(playlist.getTracks().getFirst());
-
+                if (playlist.getTracks().isEmpty()) {
+                    return;
+                }
+                AudioTrack selected = playlist.getSelectedTrack() != null
+                        ? playlist.getSelectedTrack()
+                        : playlist.getTracks().getFirst();
+                playIfCurrent(mine, selected);
             }
 
             @Override
@@ -56,7 +63,21 @@ public class MusicManager {
         });
     }
 
+    private void playIfCurrent(long mine, AudioTrack track) {
+        synchronized (playbackLock) {
+            if (items.get() != mine) {
+                return;
+            }
+
+            player.playTrack(track);
+            System.out.println("playing: " + track.getInfo().title);
+        }
+    }
+
     public void stop() {
-        player.stopTrack();
+        synchronized (playbackLock) {
+            items.incrementAndGet();
+            player.stopTrack();
+        }
     }
 }
