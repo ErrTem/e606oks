@@ -78,6 +78,7 @@ public class MusicManager {
         synchronized (playbackLock) {
             items.incrementAndGet();
             player.stopTrack();
+
         }
     }
 }

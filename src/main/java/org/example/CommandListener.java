@@ -24,6 +24,7 @@ import java.util.concurrent.*;
 @Component
 public class CommandListener extends ListenerAdapter {
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
+    private final ExecutorService pool = Executors.newFixedThreadPool(2);
     private final GuildMusicRegistry musicRegistry = new GuildMusicRegistry();
     private final PlayRepository playRepository;
     private final Map<Long, ScheduledFuture<?>> leaveTasks = new ConcurrentHashMap<>();
@@ -100,6 +101,7 @@ public class CommandListener extends ListenerAdapter {
         leaveTasks.values().forEach(task -> task.cancel(false));
         leaveTasks.clear();
         scheduler.shutdownNow();
+        pool.shutdownNow();
     }
 
     @Override
@@ -125,17 +127,18 @@ public class CommandListener extends ListenerAdapter {
 
                 event.deferReply(true).queue();
                 long id = guild.getIdLong();
-                try {
-                    var sounds = playRepository.topSoundsLast30Days(id);
-                    for (var sound : sounds) {
-                        System.out.println(sound.name());
-                        System.out.println(sound.playCount());
+                System.out.println(Thread.currentThread().getName() + "SERVERINFO");
+                pool.execute(()-> {
+                    try {
+                        var sounds = playRepository.topSoundsLast30Days(id);
+                        for (var sound : sounds) {
+                            System.out.println(sound.name());
+                            System.out.println(sound.playCount());
+                        }
+                    } catch (RuntimeException e) {
+                        System.out.println("top sounds failed: " + e.getMessage());
                     }
-                } catch (RuntimeException e) {
-                    System.out.println("top sounds failed: " + e.getMessage());
-                }
-
-
+                });
 
                 EmbedBuilder embed = new EmbedBuilder()
                         .setTitle("Server info")
@@ -176,12 +179,19 @@ public class CommandListener extends ListenerAdapter {
                 String path = pathOption.getAsString();
 
                 var voiceChannel = voice.getChannel();
-                guild.getAudioManager().openAudioConnection(voiceChannel);
+                event.deferReply(true).queue();
+                pool.execute(()-> {
+                    try {
+                        guild.getAudioManager().openAudioConnection(voiceChannel);
+                        this.musicRegistry.getOrCreate(guild.getIdLong())
+                                .loadAndPlay(guild, path);
+                        event.getHook().sendMessage("Starting "+path).queue();
+                    } catch(Exception e) {
+                        e.printStackTrace();
+                        event.getHook().sendMessage("play failed "+path).queue();
+                    }
+                });
 
-
-                this.musicRegistry.getOrCreate(guild.getIdLong())
-                        .loadAndPlay(guild, path);
-                event.reply("Starting " + path).queue();
             }
 
             case "stop" -> {

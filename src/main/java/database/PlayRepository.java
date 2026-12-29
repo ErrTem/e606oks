@@ -30,6 +30,8 @@ public class PlayRepository {
                 LIMIT 10
                 """;
 
+        System.out.println(Thread.currentThread().getName() + "topSoundsLast30Days");
+
         return jdbc.sql(sql)
                 .param(guildId)
                 .query((rs, rowNum) -> new SoundPlayCount(
