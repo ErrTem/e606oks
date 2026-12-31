@@ -111,6 +111,7 @@ public class CommandListener extends ListenerAdapter {
         leaveTasks.clear();
         scheduler.shutdownNow();
         executor.shutdownNow();
+        musicRegistry.stopAllWorkers();
     }
 
     @Override

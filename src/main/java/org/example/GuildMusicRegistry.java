@@ -9,4 +9,10 @@ public class GuildMusicRegistry {
     public MusicManager getOrCreate(long guildId) {
         return map.computeIfAbsent(guildId, id -> new MusicManager());
     }
+
+    public void stopAllWorkers() {
+        for (MusicManager manager: map.values()) {
+            manager.shutdownWorker();
+        }
+    }
 }
