@@ -24,7 +24,13 @@ import java.util.concurrent.*;
 @Component
 public class CommandListener extends ListenerAdapter {
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
-    private final ExecutorService pool = Executors.newFixedThreadPool(2);
+    private final ThreadFactory factory = Thread.ofVirtual().name("bot-cmd-", 0)
+            .uncaughtExceptionHandler((thread,throwable)-> {
+                System.err.println("Unhandled error in " + thread.getName());
+                throwable.printStackTrace(System.err);
+            })
+            .factory();
+    private final ExecutorService executor = Executors.newThreadPerTaskExecutor(factory);
     private final GuildMusicRegistry musicRegistry = new GuildMusicRegistry();
     private final PlayRepository playRepository;
     private final Map<Long, ScheduledFuture<?>> leaveTasks = new ConcurrentHashMap<>();
@@ -84,7 +90,10 @@ public class CommandListener extends ListenerAdapter {
             AudioChannelUnion currentChannel = currentState != null ? currentState.getChannel() : null;
 
             if (currentChannel != null && !hasHumanListeners(currentChannel)) {
+                this.musicRegistry.getOrCreate(guild.getIdLong())
+                        .stop();
                 guild.getAudioManager().closeAudioConnection();
+
             }
         }, 1, TimeUnit.MINUTES));
     }
@@ -101,7 +110,7 @@ public class CommandListener extends ListenerAdapter {
         leaveTasks.values().forEach(task -> task.cancel(false));
         leaveTasks.clear();
         scheduler.shutdownNow();
-        pool.shutdownNow();
+        executor.shutdownNow();
     }
 
     @Override
@@ -128,7 +137,7 @@ public class CommandListener extends ListenerAdapter {
                 event.deferReply(true).queue();
                 long id = guild.getIdLong();
                 System.out.println(Thread.currentThread().getName() + "SERVERINFO");
-                pool.execute(()-> {
+                executor.execute(()-> {
                     try {
                         var sounds = playRepository.topSoundsLast30Days(id);
                         for (var sound : sounds) {
@@ -180,7 +189,7 @@ public class CommandListener extends ListenerAdapter {
 
                 var voiceChannel = voice.getChannel();
                 event.deferReply(true).queue();
-                pool.execute(()-> {
+                executor.execute(()-> {
                     try {
                         guild.getAudioManager().openAudioConnection(voiceChannel);
                         this.musicRegistry.getOrCreate(guild.getIdLong())
